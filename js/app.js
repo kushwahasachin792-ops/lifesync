@@ -484,20 +484,21 @@ function gcal(a) {
 let audio, beeper;
 const unlockAudio = () => { try { audio = audio || new AudioContext(); audio.resume(); } catch {} };
 function beep() {
+  navigator.vibrate?.([300, 150, 300]);
+  unlockAudio();
   if (!audio) return;
-  [0, 0.25, 0.5].forEach((t) => {
+  [0, 0.25, 0.5, 0.75].forEach((t) => {
     const o = audio.createOscillator(), g = audio.createGain();
-    o.frequency.value = 880; o.type = "square"; g.gain.value = 0.15;
+    o.frequency.value = 1500; o.type = "square"; g.gain.value = 0.9;
     o.connect(g).connect(audio.destination);
     o.start(audio.currentTime + t); o.stop(audio.currentTime + t + 0.15);
   });
-  navigator.vibrate?.([300, 150, 300]);
 }
 const queue = [];
 function ring() {
   if (ringDlg.open || !queue.length) return;
   const a = queue.shift();
-  ringDlg.innerHTML = `<div class="ring"><div class="clock">${time12(a.time)}</div><p>${esc(a.label)}</p>
+  ringDlg.innerHTML = `<div class="ring"><div class="clock">${time12(a.time)}</div><p>${esc(a.label)}</p>${audio?.state === "running" ? "" : '<button type="button" class="btn wide" data-act="testsound">Tap to turn on sound</button>'}
     <div class="dlg-actions"><button class="btn" data-ring="snooze">Snooze 5 minutes</button><button class="btn primary" data-ring="stop">Stop</button></div></div>`;
   ringDlg.showModal();
   beep(); beeper = setInterval(beep, 1500);
@@ -532,6 +533,7 @@ document.addEventListener("submit", (e) => {
   if (e.target.dataset.form) { e.preventDefault(); authSubmit(e.target); }
 });
 
+document.addEventListener("pointerdown", unlockAudio);
 document.addEventListener("click", async (e) => {
   unlockAudio();
   const el = e.target.closest("[data-go],[data-act],[data-day],[data-month],[data-offset],[data-period]");
