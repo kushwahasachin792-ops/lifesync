@@ -96,3 +96,12 @@ input:focus-visible+span{outline:2px solid var(--blue);outline-offset:3px}
   .paid{top:2px;right:3px;font-size:.7rem}
   a.row{flex-wrap:wrap}a.row .end{width:100%;text-align:left;padding-left:26px}
 }
+
+.pre{white-space:pre-wrap}
+.row.wrap{flex-wrap:wrap}.row.wrap .grow{flex:1 1 180px}
+:root[data-theme=dark]{color-scheme:dark;--ink:#e6e9ed;--muted:#9da7b3;--line:#323a44;--bg:#14181d;--paper:#1d2228;--blue:#8ab8ee;--blue-soft:#253447;--red:#ff8f8f}
+[data-theme=dark] .btn.primary,[data-theme=dark] .seg button[aria-pressed=true],[data-theme=dark] .now .num,[data-theme=dark] .who b,[data-theme=dark] .avatar,[data-theme=dark] .weekdays input:checked+span{background:#2f6aa8;border-color:#2f6aa8;color:#fff}
+[data-theme=dark] input[type=checkbox]{accent-color:#2f6aa8}[data-theme=dark] input.switchbox:checked{background:#2f6aa8}
+[data-theme=dark] .notice{background:#33290f;border-color:#5c4a1b}
+[data-theme=dark] .day.out{background:#181c21;color:#6d7682}[data-theme=dark] .paid{color:#f0bd4f}
+[data-theme=dark] #toast{background:#e6e9ed;color:#14181d}
