@@ -133,7 +133,7 @@ async function authSubmit(form) {
 
 // ---------- the app ----------
 const FOLDERS = [
-  ["today", "Today"], ["calendar", "Calendar"], ["work", "Work and salary"], ["tasks", "Tasks"],
+  ["today", "Today"], ["calendar", "Calendar"], ["work", "Work and salary"], ["tasks", "Tasks"], ["payments", "Payments"],
   ["notes", "Notes"], ["alarms", "Alarms"], ["aims", "Aims"], ["projects", "Projects"]
 ];
 const ICONS = {
@@ -145,6 +145,7 @@ const ICONS = {
   alarms: '<path d="M12 7v6l4 2M5 3 2 6M19 3l3 3"/><circle cx="12" cy="13" r="8"/>',
   aims: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/>',
   projects: '<path d="M3 6h6l2 3h10v11H3z"/>',
+  payments: '<path d="M3 6h18v13H3zM3 10h18M7 15h4"/>',
   more: '<path d="M4 6h16M4 12h16M4 18h16"/>'
 };
 const icon = (k) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg>`;
@@ -202,9 +203,25 @@ const worked = (cid, d) => Boolean(S.get(`workday:${cid}:${d}`));
 function attendance(date) {
   const list = companies().filter((c) => isActive(c, date) || worked(c.id, date));
   if (!list.length) return empty('No companies for this date. <a href="#work">Add your companies</a>.');
-  return `<ul class="list">${list.map((c) => `<li class="row">
-    <input type="checkbox" id="w${c.id}" data-work="${c.id}" data-date="${date}" ${worked(c.id, date) ? "checked" : ""}>
-    <i class="dot" style="background:${esc(c.color)}"></i><label class="grow" for="w${c.id}">${esc(c.name)}</label></li>`).join("")}</ul>`;
+  return `<ul class="list">${list.map((c) => {
+    const w = S.get(`workday:${c.id}:${date}`);
+    return `<li class="row">
+    <input type="checkbox" id="w${c.id}" data-work="${c.id}" data-date="${date}" ${w ? "checked" : ""}>
+    <i class="dot" style="background:${esc(c.color)}"></i><div class="grow"><label for="w${c.id}">${esc(c.name)}</label>
+    ${workText(w) ? `<small>${esc(workText(w))}</small>` : ""}${w?.note ? `<small class="pre">${esc(w.note)}</small>` : ""}</div>
+    <button class="link" data-act="worktime" data-company="${c.id}" data-date="${date}">Time and note</button></li>`;
+  }).join("")}</ul>`;
+}
+const hoursBetween = (a, b) => {
+  if (!a || !b) return 0;
+  const min = (t) => { const [h, m] = t.split(":").map(Number); return h * 60 + m; };
+  return ((min(b) - min(a) + 1440) % 1440) / 60; // a shift may end after midnight
+};
+const hrs = (n) => `${Math.round(n * 100) / 100} h`;
+function workText(w) {
+  if (!w) return "";
+  return [w.in && w.out ? `${time12(w.in)} to ${time12(w.out)} (${hrs(hoursBetween(w.in, w.out))})` : w.in ? `From ${time12(w.in)}` : w.out ? `Until ${time12(w.out)}` : "",
+    Number(w.overtime) ? `Overtime ${hrs(Number(w.overtime))}` : ""].filter(Boolean).join(", ");
 }
 const tasksOn = (d) => S.list("task").filter((t) => (t.period === "week" ? t.key === weekStart(d) : t.key === d.slice(0, 7)));
 const alarmNext = (a) => (a.days?.length ? a.days.map((i) => DAYS[i]).join(", ") : a.date ? fmt(a.date) : "Once");
@@ -334,10 +351,31 @@ const pages = {
     }).join("")}</ul>` : empty("Add a project, then link your tasks to it."));
   },
 
+  payments() {
+    const all = S.list("payment").sort(by("date")).reverse();
+    const m = state.month;
+    const list = all.filter((p) => p.date.startsWith(m));
+    const last = new Map();
+    for (const p of all) { const k = p.title.toLowerCase(); if (!last.has(k)) last.set(k, p); }
+    shell("Payments", addBtn("payment", "Add payment"), `
+      <h2>Last paid</h2>
+      ${last.size ? `<ul class="list">${[...last.values()].map((p) => `<li class="row"><div class="grow"><div class="title">${esc(p.title)}</div><small>${money(p.amount)} on ${fmt(p.date)}</small></div>
+        <button class="btn" data-act="pay" data-title="${esc(p.title)}" data-amount="${esc(p.amount)}">Paid again</button></li>`).join("")}</ul>` : empty("Add home rent, electricity, recharge or any payment you want to remember.")}
+      <div class="bar"><button class="btn" data-month="-1" aria-label="Previous month">‹</button><h2>${monthName(m)}</h2><button class="btn" data-month="1" aria-label="Next month">›</button></div>
+      <p class="muted">Total paid: ${money(list.reduce((n, p) => n + Number(p.amount), 0))}</p>
+      ${list.length ? `<ul class="list">${list.map((p) => `<li class="row"><div class="grow"><div class="title">${esc(p.title)}</div><small>${fmt(p.date)}</small>${p.note ? `<small class="pre">${esc(p.note)}</small>` : ""}</div>
+        <strong>${money(p.amount)}</strong>${edit("payment", p.id)}${del(p.id)}</li>`).join("")}</ul>` : empty("No payments in this month.")}`);
+  },
+
   account() {
     const u = S.user;
+    const theme = getTheme();
     shell("Account", "", `<ul class="list">
       <li class="row"><div class="grow"><div class="title">${esc(u.user_metadata?.full_name || "")}</div><small>${esc(u.email)}</small></div></li>
+      <li class="row wrap"><div class="grow">Screen colour</div><div class="seg">${[["auto", "Phone setting"], ["light", "Light"], ["dark", "Dark"]].map(([v, l]) => `<button data-act="theme" data-value="${v}" aria-pressed="${theme === v}">${l}</button>`).join("")}</div></li>
+      <li class="row wrap"><div class="grow">Alarm ringtone<small id="tonename">${tone ? esc(tone.name) : "Normal beep"}. Saved on this device only.</small></div>
+        <label class="btn">Choose a song<input type="file" id="tonefile" accept="audio/*" hidden></label>
+        <button class="btn" data-act="testsound">Test</button>${tone ? '<button class="link danger" data-act="notone">Remove</button>' : ""}</li>
       <li class="row"><div class="grow">Download a copy of all your data</div><button class="btn" data-act="backup">Download</button></li>
       <li class="row"><div class="grow">Install on this phone or computer<small>In your browser menu, choose “Install app” or “Add to Home screen”.</small></div></li>
       <li class="row"><div class="grow">${S.live ? "Log out from this device" : "Leave preview"}</div><button class="btn" data-act="logout">${S.live ? "Log out" : "Leave"}</button></li></ul>`);
@@ -363,8 +401,11 @@ function companyPage(c) {
     ${pay.length ? `<div class="scroll"><table><thead><tr><th>Salary for</th><th>Received on</th><th class="r">Amount</th><th>Note</th><th></th></tr></thead><tbody>
       ${pay.map((p) => `<tr><td>${monthName(p.month)}</td><td>${fmt(p.received)}</td><td class="r">${money(p.amount)}</td><td>${esc(p.note)}</td><td class="r">${edit("salary", p.id)} ${del(p.id)}</td></tr>`).join("")}</tbody></table></div>` : empty("Nothing recorded yet.")}
     <div class="bar"><button class="btn" data-month="-1" aria-label="Previous month">‹</button><h2>${monthName(m)}: ${inMonth.length} ${inMonth.length === 1 ? "day" : "days"}</h2><button class="btn" data-month="1" aria-label="Next month">›</button></div>
-    ${inMonth.length ? `<ul class="chips">${inMonth.map((w) => `<li>${fmt(w.date, { weekday: "short", day: "numeric" })}</li>`).join("")}</ul>` : empty("No days marked this month.")}
-    <p><button class="btn" data-act="addday">Mark a date</button></p>`);
+    ${inMonth.length ? `<p class="muted">Total time ${hrs(inMonth.reduce((n, w) => n + hoursBetween(w.in, w.out), 0))}, overtime ${hrs(inMonth.reduce((n, w) => n + (Number(w.overtime) || 0), 0))}</p>
+    <ul class="list">${inMonth.map((w) => `<li class="row"><div class="grow"><div class="title">${fmt(w.date, { weekday: "short", day: "numeric", month: "short" })}</div>
+      ${workText(w) ? `<small>${esc(workText(w))}</small>` : ""}${w.note ? `<small class="pre">${esc(w.note)}</small>` : ""}</div>
+      <button class="link" data-act="worktime" data-company="${c.id}" data-date="${w.date}">Edit</button></li>`).join("")}</ul>` : empty("No days marked this month.")}
+    <p><button class="btn" data-act="addday">Add a day</button></p>`);
 }
 
 // ---------- forms ----------
@@ -453,6 +494,14 @@ const forms = {
     ], { ...v, when: v.key ? (v.key.length === 7 ? v.key + "-01" : v.key) : undefined }, ({ when, ...o }) =>
       S.save("task", { ...o, key: o.period === "week" ? weekStart(when) : when.slice(0, 7), done: v.done || false }, id));
   },
+  payment(v, id) {
+    openForm(id ? "Edit payment" : "Add payment", [
+      { name: "title", label: "Paid for", required: true, attrs: 'placeholder="Home rent"' },
+      { name: "amount", label: "Amount in ₹", type: "number", required: true, attrs: 'min="0" step="any"' },
+      { name: "date", label: "Paid on", type: "date", value: today(), required: true },
+      { name: "note", label: "Note (optional)", type: "textarea", rows: 2 }
+    ], v, (o) => { state.month = o.date.slice(0, 7); return S.save("payment", o, id); });
+  },
   aim(v, id) {
     openForm(id ? "Edit aim" : "Add aim", [
       { name: "title", label: "My aim", required: true }, { name: "details", label: "How I will get there", type: "textarea" },
@@ -468,6 +517,22 @@ const forms = {
   }
 };
 
+function workForm(company, date, pickDate = false) {
+  const current = S.get(`workday:${company}:${date}`);
+  const usual = S.list("workday").filter((w) => w.company === company && w.in).sort(by("date")).pop();
+  const values = current || { in: usual?.in, out: usual?.out };
+  openForm(`${esc(S.get(company).name)}${pickDate ? "" : ", " + fmt(date)}`, [
+    ...(pickDate ? [{ name: "date", label: "Date you went", type: "date", value: date, required: true }] : []),
+    { name: "in", label: "Work from", type: "time" }, { name: "out", label: "Work to", type: "time" },
+    { name: "overtime", label: "Overtime hours (optional)", type: "number", attrs: 'min="0" max="24" step="0.25"' },
+    { name: "note", label: "Note: overtime, work done, anything else", type: "textarea", rows: 3 }
+  ], values, (o) => {
+    const day = o.date || date;
+    state.month = day.slice(0, 7);
+    return S.save("workday", { ...o, company, date: day }, `workday:${company}:${day}`);
+  });
+}
+
 function confirmBox(text, label, onYes) {
   openForm(esc(text), [], {}, onYes, label);
 }
@@ -481,7 +546,7 @@ function gcal(a) {
   if (a.days?.length) p.set("recur", "RRULE:FREQ=WEEKLY;BYDAY=" + a.days.map((i) => ["SU", "MO", "TU", "WE", "TH", "FR", "SA"][i]).join(","));
   return "https://calendar.google.com/calendar/render?" + p;
 }
-let audio, beeper;
+let audio;
 const unlockAudio = () => { try { audio = audio || new AudioContext(); audio.resume(); } catch {} };
 function beep() {
   navigator.vibrate?.([300, 150, 300]);
@@ -494,6 +559,62 @@ function beep() {
     o.start(audio.currentTime + t); o.stop(audio.currentTime + t + 0.15);
   });
 }
+
+// The chosen song stays on this device (it is too big to keep with the account data).
+function toneStore(action, value) {
+  return new Promise((resolve, reject) => {
+    const open = indexedDB.open("lifesync", 1);
+    open.onupgradeneeded = () => open.result.createObjectStore("files");
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const tx = open.result.transaction("files", action === "get" ? "readonly" : "readwrite");
+      const st = tx.objectStore("files");
+      const req = action === "put" ? st.put(value, "ringtone") : action === "delete" ? st.delete("ringtone") : st.get("ringtone");
+      tx.oncomplete = () => resolve(req.result);
+      tx.onerror = () => reject(tx.error);
+    };
+  });
+}
+let tone = null; // { name, buffer }
+async function useTone(name, data) {
+  unlockAudio();
+  const buffer = await audio.decodeAudioData(data.slice(0));
+  tone = { name, buffer };
+}
+function startSound() {
+  unlockAudio();
+  if (tone && audio) {
+    const src = audio.createBufferSource();
+    src.buffer = tone.buffer; src.loop = true;
+    src.connect(audio.destination); src.start();
+    navigator.vibrate?.([300, 150, 300]);
+    return () => src.stop();
+  }
+  beep();
+  const timer = setInterval(beep, 1500);
+  return () => clearInterval(timer);
+}
+let stopTest;
+function testSound() {
+  if (ringDlg.open) return unlockAudio(); // the alarm is already playing
+  stopTest?.();
+  const stop = startSound();
+  const timer = setTimeout(() => stopTest?.(), 6000);
+  stopTest = () => { clearTimeout(timer); stop(); stopTest = null; };
+}
+
+// ---------- screen colour ----------
+function getTheme() { try { return localStorage.getItem("lifesync.theme") || "auto"; } catch { return "auto"; } }
+const darkQuery = matchMedia("(prefers-color-scheme: dark)");
+function applyTheme(theme = getTheme()) {
+  const dark = theme === "dark" || (theme === "auto" && darkQuery.matches);
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  document.querySelector('meta[name="theme-color"]').content = dark ? "#171b20" : "#1d4a7a";
+}
+function setTheme(theme) { try { localStorage.setItem("lifesync.theme", theme); } catch {} applyTheme(theme); }
+darkQuery.addEventListener("change", () => applyTheme());
+applyTheme();
+
 const queue = [];
 function ring() {
   if (ringDlg.open || !queue.length) return;
@@ -501,10 +622,11 @@ function ring() {
   ringDlg.innerHTML = `<div class="ring"><div class="clock">${time12(a.time)}</div><p>${esc(a.label)}</p>${audio?.state === "running" ? "" : '<button type="button" class="btn wide" data-act="testsound">Tap to turn on sound</button>'}
     <div class="dlg-actions"><button class="btn" data-ring="snooze">Snooze 5 minutes</button><button class="btn primary" data-ring="stop">Stop</button></div></div>`;
   ringDlg.showModal();
-  beep(); beeper = setInterval(beep, 1500);
+  stopTest?.();
+  const stopSound = startSound();
   const auto = setTimeout(() => done(false), 60000);
   async function done(snooze) {
-    clearInterval(beeper); clearTimeout(auto); ringDlg.close();
+    stopSound(); clearTimeout(auto); ringDlg.close();
     const cur = S.get(a.id);
     if (cur) await S.save("alarm", { ...cur, snooze: snooze ? Date.now() + 5 * 60000 : 0, on: snooze || Boolean(cur.days?.length) }, a.id).catch(problem);
     if (route().page === "alarms" && !dlg.open) render();
@@ -570,15 +692,13 @@ document.addEventListener("click", async (e) => {
         await S.save("task", { ...t, key }, t.id);
       render();
     }
-    if (act === "addday") {
-      const company = route().arg;
-      openForm("Mark a date", [{ name: "date", label: "Date you went", type: "date", value: today(), required: true }], {}, (o) => {
-        state.month = o.date.slice(0, 7);
-        return S.save("workday", { company, date: o.date }, `workday:${company}:${o.date}`);
-      });
-    }
+    if (act === "addday") return workForm(route().arg, today(), true);
+    if (act === "worktime") return workForm(el.dataset.company, el.dataset.date);
+    if (act === "pay") return forms.payment({ title: el.dataset.title, amount: el.dataset.amount });
+    if (act === "notone") { await toneStore("delete"); tone = null; render(); }
+    if (act === "theme") { setTheme(el.dataset.value); render(); }
     if (act === "notify") { await Notification.requestPermission(); render(); }
-    if (act === "testsound") beep();
+    if (act === "testsound") testSound();
     if (act === "backup") {
       const a = document.createElement("a");
       a.href = URL.createObjectURL(new Blob([S.exportAll()], { type: "application/json" }));
@@ -596,12 +716,26 @@ document.addEventListener("click", async (e) => {
 document.addEventListener("change", async (e) => {
   const t = e.target;
   const { toggle, work, date, alarm } = t.dataset;
+  if (t.id === "tonefile") {
+    const file = t.files[0];
+    if (!file) return;
+    if (file.size > 10 * 1024 * 1024) return toast("Choose a song smaller than 10 MB.");
+    try {
+      const data = await file.arrayBuffer();
+      await useTone(file.name, data);
+      await toneStore("put", { name: file.name, data });
+      render(); toast("Ringtone saved");
+    } catch { toast("This file could not be used. Try an MP3."); }
+    return;
+  }
   if (!toggle && !work && !alarm) return;
   try {
     if (toggle) { const item = S.get(toggle); const kind = "period" in item ? "task" : "aim"; await S.save(kind, { ...item, done: t.checked }, toggle); }
     if (work) {
       const key = `workday:${work}:${date}`;
-      if (t.checked) await S.save("workday", { company: work, date }, key); else await S.remove(key);
+      const old = S.get(key);
+      if (t.checked) await S.save("workday", { company: work, date }, key);
+      else if (!(old && (workText(old) || old.note)) || confirm("Remove this day with its time and note?")) await S.remove(key);
     }
     if (alarm) {
       const a = S.get(alarm);
@@ -627,6 +761,7 @@ S.onSignedOut(() => authPage("login"));
 (async () => {
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
   const oauthError = new URLSearchParams(location.search).get("error_description");
+  toneStore("get").then((t) => t && useTone(t.name, t.data)).catch(() => {});
   if (await S.currentUser()) await enter(); else authPage("login");
   if (oauthError) toast(oauthError);
 })();
