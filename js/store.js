@@ -45,7 +45,7 @@
       else if (at >= 0) items.splice(at, 1);
     }
   }
-  let syncing = null, notify = () => {};
+  let syncing = null, notify = () => {}, signedOut = () => {}, edits = 0;
   async function push() {
     if (!live || !user || !navigator.onLine || !Object.keys(outbox()).length) return;
     const { data } = await sb.auth.getSession();
@@ -72,23 +72,28 @@
     live,
     get user() { return user; },
 
+    // Returns at once for someone who was logged in, and checks the login in the background.
     async currentUser() {
       if (!live) return user;
+      const check_ = sb.auth.getSession().then((res) => {
+        if (res.data.session) { user = res.data.session.user; remember(user); }
+        else if (!res.error && remembered()) { forget(); user = null; items = []; signedOut(); }
+      }).catch(() => {});
       const saved = remembered();
-      if (!navigator.onLine && saved) { user = saved; return user; }
-      const ask = sb.auth.getSession();
-      const slow = new Promise((done) => setTimeout(() => done(null), 6000));
-      const res = await (saved ? Promise.race([ask, slow]) : ask);
-      if (res?.data.session) { user = res.data.session.user; remember(user); }
-      else if (res && !res.error) { user = null; forget(); }
-      else user = saved; // could not reach the server
+      if (saved) user = saved; else await check_;
       return user;
+    },
+    // Shows what is already on this device, without waiting for the internet.
+    loadCached() {
+      items = read(live ? cacheKey() : LOCAL);
+      if (live) applyOutbox();
+      return items.length > 0;
     },
     pending() { return live && user ? Object.keys(outbox()).length : 0; },
     sync,
     onSync(fn) { notify = fn; },
     startPreview() { user = { id: "preview", email: "Preview on this device", user_metadata: { full_name: "Preview" } }; },
-    onSignedOut(fn) { if (live) sb.auth.onAuthStateChange((ev) => { if (ev === "SIGNED_OUT") { forget(); user = null; items = []; fn(); }
+    onSignedOut(fn) { signedOut = fn; if (live) sb.auth.onAuthStateChange((ev) => { if (ev === "SIGNED_OUT") { forget(); user = null; items = []; fn(); }
       else if (user) remember(user); }); },
 
     // ---- accounts ----
@@ -123,12 +128,14 @@
       try {
         if (!navigator.onLine) throw new Error("offline");
         await sync();
+        const before = edits, who = user.id;
         const all = [];
         for (let from = 0; ; from += 1000) {
           const page = check(await sb.from("items").select("id,kind,data").order("id").range(from, from + 999));
           all.push(...page);
           if (page.length < 1000) break;
         }
+        if (edits !== before || user?.id !== who) return true; // something changed while loading
         items = all;
         applyOutbox();
         write(cacheKey(), items);
@@ -145,6 +152,7 @@
       id = id || crypto.randomUUID();
       const { id: _drop, ...clean } = data;
       const row = { id, kind, data: clean };
+      edits++;
       if (live) queue(id, { row });
       const at = items.findIndex((x) => x.id === id);
       if (at >= 0) items[at] = row; else items.push(row);
@@ -155,6 +163,7 @@
     async remove(ids) {
       ids = [].concat(ids);
       if (!ids.length) return;
+      edits++;
       if (live) for (const id of ids) queue(id, { row: null });
       items = items.filter((x) => !ids.includes(x.id));
       write(cacheKey(), items);

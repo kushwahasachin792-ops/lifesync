@@ -155,9 +155,14 @@ const route = () => { const [page, arg] = location.hash.slice(1).split("/"); ret
 const state = { month: today().slice(0, 7), day: today(), period: "week", offset: 0, query: "" };
 
 async function enter() {
-  const ok = await S.load();
-  render();
-  if (!ok) toast("Offline: showing your last saved copy.");
+  const shown = S.loadCached?.();
+  if (shown) render();
+  const fresh = S.load().then((ok) => {
+    if (!S.user) return;
+    if (!dlg.open) render();
+    if (!ok && !shown) toast("Offline: showing your last saved copy.");
+  });
+  if (!shown) await fresh;
 }
 
 // The picture the person chose, else their Google picture, else their initial.
