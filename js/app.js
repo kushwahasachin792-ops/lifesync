@@ -126,7 +126,8 @@ async function authSubmit(form) {
       await S.resendSignUp(email).catch(() => {});
       authPage("verify");
     } else {
-      err.textContent = /expired|invalid.*token|token.*invalid/i.test(e.message) ? "That code is wrong or has expired. Check it or send a new one." : e.message;
+      err.textContent = /fetch|network|load failed/i.test(e.message) ? "Could not connect. Switch between Wi-Fi and mobile data, then try again."
+        : /expired|invalid.*token|token.*invalid/i.test(e.message) ? "That code is wrong or has expired. Check it or send a new one." : e.message;
     }
   } finally { btn.disabled = false; }
 }

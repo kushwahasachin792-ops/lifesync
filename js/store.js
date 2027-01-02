@@ -2,7 +2,17 @@
 (() => {
   const cfg = window.APP_CONFIG || {};
   const live = Boolean(cfg.SUPABASE_URL && cfg.SUPABASE_KEY);
-  const sb = live ? window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_KEY) : null;
+  // Weak mobile networks drop requests now and then, so try up to three times before giving up.
+  async function patientFetch(url, options) {
+    for (let attempt = 1; ; attempt++) {
+      try { return await fetch(url, options); }
+      catch (e) {
+        if (attempt === 3 || options?.signal?.aborted) throw e;
+        await new Promise((done) => setTimeout(done, attempt * 1500));
+      }
+    }
+  }
+  const sb = live ? window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_KEY, { global: { fetch: patientFetch } }) : null;
   const LOCAL = "diary.preview";
   let user = null;
   let items = [];
