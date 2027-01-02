@@ -15,7 +15,7 @@ const monthName = (m) => fmt(m + "-01", { month: "long", year: "numeric" });
 const addDays = (s, n) => { const d = parse(s); d.setDate(d.getDate() + n); return ymd(d); };
 const addMonths = (m, n) => { const d = parse(m + "-01"); d.setMonth(d.getMonth() + n); return ymd(d).slice(0, 7); };
 const weekStart = (s) => addDays(s, -((parse(s).getDay() + 6) % 7)); // Monday
-const money = (n) => "₹" + Number(n).toLocaleString("en-IN");
+const money = (n) => "£" + Number(n).toLocaleString("en-GB", { minimumFractionDigits: Number.isInteger(Number(n)) ? 0 : 2, maximumFractionDigits: 2 });
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const COLORS = ["#1d6fb8", "#b4531f", "#2f7d4f", "#8a3d8f", "#a67c00", "#b02a4c"];
 const time12 = (t) => { const [h, m] = t.split(":").map(Number); return `${h % 12 || 12}:${pad(m)} ${h < 12 ? "am" : "pm"}`; };
@@ -257,7 +257,7 @@ const pages = {
       const paid = pay.some((p) => p.received === d);
       const label = [fmt(d), ...at.map((c) => "worked at " + c.name), ...ev.map((e) => e.title), paid ? "salary received" : ""].filter(Boolean).join(", ");
       return `<button class="day ${d.slice(0, 7) !== m ? "out" : ""} ${d === today() ? "now" : ""} ${d === state.day ? "sel" : ""}" data-day="${d}" aria-label="${esc(label)}">
-        <span class="num">${+d.slice(8)}</span>${paid ? '<span class="paid">₹</span>' : ""}
+        <span class="num">${+d.slice(8)}</span>${paid ? '<span class="paid">£</span>' : ""}
         ${ev.slice(0, 2).map((e) => `<span class="ev">${esc(e.title)}</span>`).join("")}
         <span class="marks">${at.map((c) => `<i style="background:${esc(c.color)}"></i>`).join("")}</span></button>`;
     };
@@ -269,7 +269,7 @@ const pages = {
       <div class="cal-layout"><section>
         <div class="bar"><button class="btn" data-month="-1" aria-label="Previous month">‹</button><h2>${monthName(m)}</h2><button class="btn" data-month="1" aria-label="Next month">›</button><button class="btn" data-act="gotoday">Today</button></div>
         <div class="grid">${["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((x) => `<div class="dow">${x}</div>`).join("")}${cells.map(cell).join("")}</div>
-        <div class="legend">${comps.map((c) => `<span><i class="dot" style="background:${esc(c.color)}"></i>${esc(c.name)}</span>`).join("")}<span>₹ salary received</span></div>
+        <div class="legend">${comps.map((c) => `<span><i class="dot" style="background:${esc(c.color)}"></i>${esc(c.name)}</span>`).join("")}<span>£ salary received</span></div>
       </section>
       <section class="daypanel"><h2>${fmt(d, { weekday: "long", day: "numeric", month: "long" })}</h2>
         <h3>Worked at</h3>${attendance(d)}
@@ -394,6 +394,7 @@ function companyPage(c) {
       <div><dt>Started</dt><dd>${fmt(c.start)}</dd></div>
       ${c.end ? `<div><dt>Left</dt><dd>${fmt(c.end)}</dd></div>` : ""}
       <div><dt>Monthly salary</dt><dd>${c.salary ? money(c.salary) : "Not set"}</dd></div>
+      <div><dt>Salary per hour</dt><dd>${c.hourly ? money(c.hourly) : "Not set"}</dd></div>
       <div><dt>Salary day</dt><dd>${c.payday ? "Day " + esc(c.payday) + " of the month" : "Not set"}</dd></div>
       <div><dt>Total days gone</dt><dd>${days.length}</dd></div>
     </dl>
@@ -403,6 +404,7 @@ function companyPage(c) {
       ${pay.map((p) => `<tr><td>${monthName(p.month)}</td><td>${fmt(p.received)}</td><td class="r">${money(p.amount)}</td><td>${esc(p.note)}</td><td class="r">${edit("salary", p.id)} ${del(p.id)}</td></tr>`).join("")}</tbody></table></div>` : empty("Nothing recorded yet.")}
     <div class="bar"><button class="btn" data-month="-1" aria-label="Previous month">‹</button><h2>${monthName(m)}: ${inMonth.length} ${inMonth.length === 1 ? "day" : "days"}</h2><button class="btn" data-month="1" aria-label="Next month">›</button></div>
     ${inMonth.length ? `<p class="muted">Total time ${hrs(inMonth.reduce((n, w) => n + hoursBetween(w.in, w.out), 0))}, overtime ${hrs(inMonth.reduce((n, w) => n + (Number(w.overtime) || 0), 0))}</p>
+    ${c.hourly ? `<p><strong>Pay for hours worked: ${money(Math.round(inMonth.reduce((n, w) => n + hoursBetween(w.in, w.out), 0) * c.hourly * 100) / 100)}</strong></p>` : ""}
     <ul class="list">${inMonth.map((w) => `<li class="row"><div class="grow"><div class="title">${fmt(w.date, { weekday: "short", day: "numeric", month: "short" })}</div>
       ${workText(w) ? `<small>${esc(workText(w))}</small>` : ""}${w.note ? `<small class="pre">${esc(w.note)}</small>` : ""}</div>
       <button class="link" data-act="worktime" data-company="${c.id}" data-date="${w.date}">Edit</button></li>`).join("")}</ul>` : empty("No days marked this month.")}
@@ -466,7 +468,8 @@ const forms = {
     openForm(id ? "Edit company" : "Add company", [
       { name: "name", label: "Company name", required: true }, { name: "start", label: "Working there from", type: "date", required: true },
       { name: "end", label: "Left on (leave empty if still working)", type: "date" },
-      { name: "salary", label: "Monthly salary in ₹ (optional)", type: "number", attrs: 'min="0" step="any"' },
+      { name: "salary", label: "Monthly salary in £ (optional)", type: "number", attrs: 'min="0" step="any"' },
+      { name: "hourly", label: "Salary per hour in £ (optional)", type: "number", attrs: 'min="0" step="0.01"' },
       { name: "payday", label: "Salary usually comes on day (1 to 31, optional)", type: "number", attrs: 'min="1" max="31"' },
       { name: "color", label: "Colour on calendar", type: "color" }
     ], v, (o) => {
@@ -479,7 +482,7 @@ const forms = {
     openForm(id ? "Edit salary" : "Add salary", [
       { name: "month", label: "Salary for month", type: "month", value: addMonths(today().slice(0, 7), -1), required: true },
       { name: "received", label: "Received on", type: "date", value: today(), required: true },
-      { name: "amount", label: "Amount in ₹", type: "number", value: c.salary, required: true, attrs: 'min="0" step="any"' },
+      { name: "amount", label: "Amount in £", type: "number", value: c.salary, required: true, attrs: 'min="0" step="any"' },
       { name: "note", label: "Note (optional)" }
     ], v, (o) => S.save("salary", { ...o, company: c.id }, id));
   },
@@ -498,7 +501,7 @@ const forms = {
   payment(v, id) {
     openForm(id ? "Edit payment" : "Add payment", [
       { name: "title", label: "Paid for", required: true, attrs: 'placeholder="Home rent"' },
-      { name: "amount", label: "Amount in ₹", type: "number", required: true, attrs: 'min="0" step="any"' },
+      { name: "amount", label: "Amount in £", type: "number", required: true, attrs: 'min="0" step="any"' },
       { name: "date", label: "Paid on", type: "date", value: today(), required: true },
       { name: "note", label: "Note (optional)", type: "textarea", rows: 2 }
     ], v, (o) => { state.month = o.date.slice(0, 7); return S.save("payment", o, id); });
