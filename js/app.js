@@ -160,6 +160,27 @@ async function enter() {
   if (!ok) toast("Offline: showing your last saved copy.");
 }
 
+// The picture the person chose, else their Google picture, else their initial.
+function face(name) {
+  const src = S.get("profile")?.photo || S.user.user_metadata?.avatar_url;
+  return src ? `<img src="${esc(src)}" alt="" referrerpolicy="no-referrer">` : esc(name[0].toUpperCase());
+}
+
+// Cut to a square and shrink, so it is small enough to save with the account.
+async function smallPhoto(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const side = Math.min(img.width, img.height);
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 256;
+    canvas.getContext("2d").drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, 256, 256);
+    return canvas.toDataURL("image/jpeg", 0.85);
+  } finally { URL.revokeObjectURL(url); }
+}
+
 function shell(title, action, body) {
   const { page } = route();
   const link = ([k, label]) => `<a href="#${k}" ${k === page ? 'aria-current="page"' : ""}>${icon(k)}<span>${label}</span></a>`;
@@ -168,9 +189,9 @@ function shell(title, action, body) {
   root.innerHTML = `<div class="app">
     <nav class="side"><div class="brand"><img src="icons/icon-192.png" alt="">LifeSync</div>
       ${FOLDERS.map(link).join("")}
-      <a href="#account" class="who" ${page === "account" ? 'aria-current="page"' : ""}><b>${esc(name[0].toUpperCase())}</b><span>${esc(name)}</span></a>
+      <a href="#account" class="who" ${page === "account" ? 'aria-current="page"' : ""}><b>${face(name)}</b><span>${esc(name)}</span></a>
     </nav>
-    <main><header><h1>${title}</h1><div class="actions">${action || ""}<a class="avatar" href="#account" aria-label="Account">${esc(name[0].toUpperCase())}</a></div></header>
+    <main><header><h1>${title}</h1><div class="actions">${action || ""}<a class="avatar" href="#account" aria-label="Account">${face(name)}</a></div></header>
       ${S.live ? "" : '<div class="notice">Preview mode: saved on this device only, and lost if the app is deleted.</div>'}
       ${body}</main>
     <nav class="tabs">${FOLDERS.slice(0, 4).map(([k, l]) => link([k, k === "work" ? "Work" : l])).join("")}
@@ -372,7 +393,9 @@ const pages = {
     const u = S.user;
     const theme = getTheme();
     shell("Account", "", `<ul class="list">
-      <li class="row"><div class="grow"><div class="title">${esc(u.user_metadata?.full_name || "")}</div><small>${esc(u.email)}</small></div></li>
+      <li class="row wrap"><span class="photo">${face(u.user_metadata?.full_name || u.email)}</span><div class="grow"><div class="title">${esc(u.user_metadata?.full_name || "")}</div><small>${esc(u.email)}</small></div>
+        <label class="btn">${S.get("profile")?.photo ? "Change photo" : "Add photo"}<input type="file" id="photofile" accept="image/*" hidden></label>
+        ${S.get("profile")?.photo ? '<button class="link danger" data-act="nophoto">Remove</button>' : ""}</li>
       <li class="row wrap"><div class="grow">Screen colour</div><div class="seg">${[["auto", "Phone setting"], ["light", "Light"], ["dark", "Dark"]].map(([v, l]) => `<button data-act="theme" data-value="${v}" aria-pressed="${theme === v}">${l}</button>`).join("")}</div></li>
       <li class="row wrap"><div class="grow">Alarm ringtone<small id="tonename">${tone ? esc(tone.name) : "Normal beep"}. Saved on this device only.</small></div>
         <label class="btn">Choose a song<input type="file" id="tonefile" accept="audio/*" hidden></label>
@@ -700,6 +723,7 @@ document.addEventListener("click", async (e) => {
     if (act === "worktime") return workForm(el.dataset.company, el.dataset.date);
     if (act === "pay") return forms.payment({ title: el.dataset.title, amount: el.dataset.amount });
     if (act === "notone") { await toneStore("delete"); tone = null; render(); }
+    if (act === "nophoto") { await S.remove("profile"); render(); }
     if (act === "theme") { setTheme(el.dataset.value); render(); }
     if (act === "notify") { await Notification.requestPermission(); render(); }
     if (act === "testsound") testSound();
@@ -720,6 +744,14 @@ document.addEventListener("click", async (e) => {
 document.addEventListener("change", async (e) => {
   const t = e.target;
   const { toggle, work, date, alarm } = t.dataset;
+  if (t.id === "photofile") {
+    const file = t.files[0];
+    if (!file) return;
+    let photo;
+    try { photo = await smallPhoto(file); } catch { return toast("This picture could not be used. Try a JPG or PNG."); }
+    try { await S.save("profile", { photo }, "profile"); render(); toast("Photo saved"); } catch (x) { problem(x); }
+    return;
+  }
   if (t.id === "tonefile") {
     const file = t.files[0];
     if (!file) return;
