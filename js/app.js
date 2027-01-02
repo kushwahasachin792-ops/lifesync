@@ -181,6 +181,19 @@ async function smallPhoto(file) {
   } finally { URL.revokeObjectURL(url); }
 }
 
+function netNotice() {
+  if (!S.live) return "";
+  const n = S.pending();
+  const waiting = n ? ` ${n} ${n === 1 ? "change is" : "changes are"} saved on this device and waiting to upload.` : "";
+  if (!navigator.onLine) return `<div class="notice">You are offline. You can keep working.${waiting}</div>`;
+  return n ? `<div class="notice">${waiting}</div>` : "";
+}
+function showNetState() { const el = document.getElementById("netstate"); if (el) el.innerHTML = netNotice(); }
+S.onSync(showNetState);
+addEventListener("offline", showNetState);
+addEventListener("online", async () => { if (!S.user) return; await S.currentUser(); await S.load(); if (!dlg.open) render(); });
+setInterval(async () => { if (S.user && S.pending()) { await S.sync(); showNetState(); } }, 20000);
+
 function shell(title, action, body) {
   const { page } = route();
   const link = ([k, label]) => `<a href="#${k}" ${k === page ? 'aria-current="page"' : ""}>${icon(k)}<span>${label}</span></a>`;
@@ -192,6 +205,7 @@ function shell(title, action, body) {
       <a href="#account" class="who" ${page === "account" ? 'aria-current="page"' : ""}><b>${face(name)}</b><span>${esc(name)}</span></a>
     </nav>
     <main><header><h1>${title}</h1><div class="actions">${action || ""}<a class="avatar" href="#account" aria-label="Account">${face(name)}</a></div></header>
+      <div id="netstate">${netNotice()}</div>
       ${S.live ? "" : '<div class="notice">Preview mode: saved on this device only, and lost if the app is deleted.</div>'}
       ${body}</main>
     <nav class="tabs">${FOLDERS.slice(0, 4).map(([k, l]) => link([k, k === "work" ? "Work" : l])).join("")}
@@ -732,7 +746,8 @@ document.addEventListener("click", async (e) => {
       a.href = URL.createObjectURL(new Blob([S.exportAll()], { type: "application/json" }));
       a.download = `lifesync-${today()}.json`; a.click(); URL.revokeObjectURL(a.href);
     }
-    if (act === "logout") { await S.logOut(); history.replaceState(null, "", location.pathname); authPage("login"); }
+    if (act === "logout") {
+      if (S.pending() && !confirm("Some changes are not uploaded yet. They stay on this device until you log in here again. Log out anyway?")) return; await S.logOut(); history.replaceState(null, "", location.pathname); authPage("login"); }
     if (act === "more") {
       dlg.innerHTML = `<div class="more"><h2>Folders</h2>${[...FOLDERS, ["account", "Account"]].map(([k, l]) => `<a href="#${k}">${ICONS[k] ? icon(k) : icon("more")}<span>${l}</span></a>`).join("")}
         <button class="btn wide" data-act="close">Close</button></div>`;
